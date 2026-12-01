@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Registration</title>
+  <style>
+    body { margin: 0; background: #f3f4f6; font-family: sans-serif; color: #111; }
+    #register { max-width: 420px; margin: 2rem auto; background: #fff; padding: 1.5rem; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    #register h1 { margin-top: 0; font-size: 1.5rem; }
+    #register .intro { color: #555; margin-top: 0; }
+    #register label { display: block; margin-top: 1rem; font-weight: bold; }
+    #register .optional { font-weight: normal; color: #777; }
+    #register input { width: 100%; padding: .6rem; margin-top: .3rem; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; font-size: 1rem; }
+    #register button, #register .btn { display: block; text-align: center; text-decoration: none; margin-top: 1.2rem; width: 100%; padding: .75rem; border: none; border-radius: 6px; background: #2563eb; color: #fff; font-size: 1rem; cursor: pointer; box-sizing: border-box; }
+    #register button:hover, #register .btn:hover { background: #1d4ed8; }
+    #register button:disabled { background: #93a3c4; cursor: wait; }
+    #reg-message { font-weight: bold; min-height: 1.2em; color: green; }
+    #reg-message.error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <div id="register">
+    <h1>Student Registration</h1>
+    <p class="intro">Fill this out once. After that, you only need your student ID to check in.</p>
+
+    <form id="reg-form">
+      <label for="reg-id">Student ID</label>
+      <input type="text" id="reg-id" required autocomplete="off">
+
+      <label for="reg-first">First name</label>
+      <input type="text" id="reg-first" required autocomplete="given-name">
+
+      <label for="reg-last">Last name</label>
+      <input type="text" id="reg-last" required autocomplete="family-name">
+
+      <label for="reg-email">Email</label>
+      <input type="email" id="reg-email" required autocomplete="email">
+
+      <label for="reg-phone">Phone <span class="optional">(optional)</span></label>
+      <input type="tel" id="reg-phone" autocomplete="tel">
+
+      <button type="submit" id="reg-button">Register</button>
+    </form>
+
+    <p id="reg-message"></p>
+    <a id="reg-back" class="btn" href="index.html" hidden>Go to Check-In</a>
+  </div>
+
+  <!-- Supabase library -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    (function () {
+      // ---- SAME VALUES AS THE CHECK-IN PAGE ----
+      const SUPABASE_URL = "https://wgfxjxhhtqbonorhknhf.supabase.co";
+      const SUPABASE_KEY = "YOUR-ANON-OR-PUBLISHABLE-KEY";
+      // Page the "Go to Check-In" button opens
+      const CHECKIN_PAGE = "index.html";
+      // -------------------------------------------
+
+      const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+      const form = document.getElementById("reg-form");
+      const idInput = document.getElementById("reg-id");
+      const firstInput = document.getElementById("reg-first");
+      const lastInput = document.getElementById("reg-last");
+      const emailInput = document.getElementById("reg-email");
+      const phoneInput = document.getElementById("reg-phone");
+      const button = document.getElementById("reg-button");
+      const msg = document.getElementById("reg-message");
+      const back = document.getElementById("reg-back");
+      back.href = CHECKIN_PAGE;
+
+      // If they came from the check-in page, fill in their ID and check them in after registering
+      const params = new URLSearchParams(location.search);
+      const cameFromCheckin = params.get("checkin") === "1";
+      if (params.get("id")) {
+        idInput.value = params.get("id");
+        firstInput.focus();
+      } else {
+        idInput.focus();
+      }
+
+      function showMessage(text, isError) {
+        msg.textContent = text || "";
+        msg.classList.toggle("error", !!isError);
+      }
+
+      form.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        button.disabled = true;
+        showMessage("");
+        back.hidden = true;
+
+        try {
+          const id = idInput.value.trim();
+          const { data, error } = await db.rpc("register_student", {
+            p_student_id: id,
+            p_first_name: firstInput.value.trim(),
+            p_last_name: lastInput.value.trim(),
+            p_email: emailInput.value.trim(),
+            p_phone: phoneInput.value.trim()
+          });
+          if (error) throw error;
+
+          if (cameFromCheckin) {
+            // Check them in right away so they don't have to start over
+            const res = await db.rpc("check_in", { p_student_id: id });
+            if (res.error) throw res.error;
+            const d = new Date(res.data.checked_in_at);
+            showMessage("You're registered and checked in, " + data.first_name + "! — " +
+                        d.toLocaleDateString() + " at " + d.toLocaleTimeString());
+          } else {
+            showMessage("You're registered, " + data.first_name +
+                        "! Next time, just enter your student ID at check-in.");
+          }
+          form.reset();
+          form.hidden = true;
+          back.hidden = false;
+        } catch (err) {
+          showMessage(err.message || "Something went wrong.", true);
+          if (/already registered/i.test(err.message || "")) back.hidden = false;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
